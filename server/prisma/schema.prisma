@@ -1,0 +1,284 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  OWNER
+  VET
+  ADMIN
+}
+
+enum ClinicStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MemberPermission {
+  VIEW
+  EDIT
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum CareCategory {
+  FEEDING
+  MEDICATION
+  GROOMING
+  CHECKUP
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         UserRole @default(OWNER)
+  isBlocked    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  pets             Pet[]
+  sharedPets       PetMember[]
+  appointments     Appointment[] @relation("OwnerAppointments")
+  vetProfile       VetProfile?
+  careLogs         CareLog[]
+  uploadedDocs     Document[]
+  reviewedClinics  Clinic[]      @relation("ClinicReviewer")
+}
+
+model Clinic {
+  id           String       @id @default(cuid())
+  name         String
+  address      String
+  phone        String
+  email        String
+  openingHours String       @default("Mon-Sat 8:00 AM - 6:00 PM")
+  status       ClinicStatus @default(PENDING)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime     @default(now())
+
+  reviewedBy   User?         @relation("ClinicReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  vets         VetProfile[]
+  slots        Slot[]
+  appointments Appointment[]
+}
+
+model VetProfile {
+  id            String  @id @default(cuid())
+  userId        String  @unique
+  clinicId      String
+  specialty     String  @default("General Practice")
+  licenseNumber String
+  bio           String?
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clinic         Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  slots          Slot[]
+  appointments   Appointment[]
+  medicalRecords MedicalRecord[]
+  vaccinations   Vaccination[]
+}
+
+model Slot {
+  id        String   @id @default(cuid())
+  clinicId  String
+  vetId     String
+  startTime DateTime
+  endTime   DateTime
+  isBooked  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  vet         VetProfile   @relation(fields: [vetId], references: [id], onDelete: Cascade)
+  appointment Appointment?
+
+  @@index([clinicId, startTime])
+}
+
+model Pet {
+  id          String    @id @default(cuid())
+  ownerId     String
+  name        String
+  species     String
+  breed       String?
+  sex         String?
+  birthDate   DateTime?
+  weightKg    Float?
+  microchipId String?
+  allergies   String?
+  dietNotes   String?
+  photoUrl    String?
+  avatarTone  String    @default("amber")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  members        PetMember[]
+  appointments   Appointment[]
+  medicalRecords MedicalRecord[]
+  vaccinations   Vaccination[]
+  careSchedules  CareSchedule[]
+  careReminders  CareReminder[]
+  weightRecords  WeightRecord[]
+  documents      Document[]
+  shareLinks     ShareLink[]
+
+  @@index([ownerId])
+}
+
+model PetMember {
+  id         String           @id @default(cuid())
+  petId      String
+  userId     String
+  permission MemberPermission @default(VIEW)
+  createdAt  DateTime         @default(now())
+
+  pet  Pet  @relation(fields: [petId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([petId, userId])
+}
+
+model CareSchedule {
+  id         String       @id @default(cuid())
+  petId      String
+  label      String
+  type       CareCategory @default(FEEDING)
+  timeOfDay  String       @default("08:00")
+  repeatDays String       @default("Daily")
+  createdAt  DateTime     @default(now())
+
+  pet  Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  logs CareLog[]
+}
+
+model CareLog {
+  id         String   @id @default(cuid())
+  scheduleId String
+  doneById   String
+  dateKey    String
+  doneAt     DateTime @default(now())
+
+  schedule CareSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  doneBy   User         @relation(fields: [doneById], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, dateKey])
+}
+
+model WeightRecord {
+  id         String   @id @default(cuid())
+  petId      String
+  weightKg   Float
+  recordedOn DateTime @default(now())
+
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+}
+
+model Appointment {
+  id          String            @id @default(cuid())
+  petId       String
+  ownerId     String
+  vetId       String
+  clinicId    String
+  slotId      String?           @unique
+  scheduledAt DateTime
+  serviceType String
+  reason      String
+  status      AppointmentStatus @default(PENDING)
+  notes       String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  pet           Pet            @relation(fields: [petId], references: [id], onDelete: Cascade)
+  owner         User           @relation("OwnerAppointments", fields: [ownerId], references: [id], onDelete: Cascade)
+  vet           VetProfile     @relation(fields: [vetId], references: [id], onDelete: Cascade)
+  clinic        Clinic         @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  slot          Slot?          @relation(fields: [slotId], references: [id], onDelete: SetNull)
+  medicalRecord MedicalRecord?
+}
+
+model MedicalRecord {
+  id            String   @id @default(cuid())
+  petId         String
+  vetId         String
+  appointmentId String?  @unique
+  visitDate     DateTime @default(now())
+  diagnosis     String
+  treatment     String
+  prescription  String?
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  pet         Pet          @relation(fields: [petId], references: [id], onDelete: Cascade)
+  vet         VetProfile   @relation(fields: [vetId], references: [id], onDelete: Cascade)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+}
+
+model Vaccination {
+  id             String    @id @default(cuid())
+  petId          String
+  vetId          String?
+  vaccineName    String
+  administeredAt DateTime
+  nextDueAt      DateTime?
+  batchNumber    String?
+  notes          String?
+  createdAt      DateTime  @default(now())
+
+  pet Pet         @relation(fields: [petId], references: [id], onDelete: Cascade)
+  vet VetProfile? @relation(fields: [vetId], references: [id], onDelete: SetNull)
+
+  @@index([nextDueAt])
+}
+
+model CareReminder {
+  id        String       @id @default(cuid())
+  petId     String
+  title     String
+  category  CareCategory @default(CHECKUP)
+  dueDate   DateTime
+  completed Boolean      @default(false)
+  notes     String?
+  createdAt DateTime     @default(now())
+
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+}
+
+model Document {
+  id           String   @id @default(cuid())
+  petId        String
+  title        String
+  fileUrl      String
+  mimeType     String   @default("application/pdf")
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  pet        Pet  @relation(fields: [petId], references: [id], onDelete: Cascade)
+  uploadedBy User @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+}
+
+model ShareLink {
+  id        String   @id @default(cuid())
+  petId     String
+  token     String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  pet Pet @relation(fields: [petId], references: [id], onDelete: Cascade)
+}
