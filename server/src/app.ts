@@ -11,6 +11,7 @@ import { publicRouter } from "./routes/public";
 
 export function createApp() {
   const app = express();
+  app.set("trust proxy", 1);
 
   const allowedOrigins = (process.env.CLIENT_URL ?? "http://localhost:5173")
     .split(",")
@@ -31,6 +32,10 @@ export function createApp() {
     max: 100,
     standardHeaders: true,
     legacyHeaders: false,
+  });
+
+  app.get("/", (_req, res) => {
+    res.json({ status: "ok", service: "pawcare-api" });
   });
 
   app.get("/api/health", (_req, res) => {
