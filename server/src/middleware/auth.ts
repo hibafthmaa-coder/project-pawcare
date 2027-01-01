@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { SignJWT, jwtVerify } from "jose";
+import jwt from "jsonwebtoken";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 
@@ -14,17 +14,12 @@ export interface AuthRequest extends Request {
   user?: AuthUser;
 }
 
-function getSecretKey(): Uint8Array {
-  const secret = process.env.JWT_SECRET ?? process.env.AUTH_SECRET ?? "pawcare-local-dev-secret-key-2026-change-me";
-  return new TextEncoder().encode(secret);
+function getSecretKey(): string {
+  return process.env.JWT_SECRET ?? process.env.AUTH_SECRET ?? "pawcare-local-dev-secret-key-2026-change-me";
 }
 
 export async function signToken(payload: AuthUser): Promise<string> {
-  return new SignJWT({ ...payload })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(getSecretKey());
+  return jwt.sign({ ...payload }, getSecretKey(), { expiresIn: "7d" });
 }
 
 export async function authenticate(
@@ -40,7 +35,7 @@ export async function authenticate(
 
   const token = header.slice(7);
   try {
-    const { payload } = await jwtVerify(token, getSecretKey());
+    const payload = jwt.verify(token, getSecretKey()) as jwt.JwtPayload;
     if (typeof payload.userId !== "string") {
       res.status(401).json({ error: "Invalid token" });
       return;
